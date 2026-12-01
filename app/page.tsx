@@ -447,7 +447,6 @@ export default function Home() {
             <div className="space-y-4">
               <section className="premium-border rounded-2xl p-5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border border-acid/30 bg-acid/10 px-3 py-1 text-xs font-black text-acid">Quality score {output.qualityScore}</span>
                   <span className="rounded-full border border-aurora/25 bg-aurora/10 px-3 py-1 text-xs font-bold text-aurora">{output.pattern}</span>
                   <span className="rounded-full border border-white/10 bg-white/[.04] px-3 py-1 text-xs font-bold text-white/50">{input.platform} · {input.duration}</span>
                 </div>

@@ -79,3 +79,25 @@ test('spoken copy respects brief and duration without inventing claims', () => {
   if (brief.offer) assert.ok(outputs[1].script.includes(brief.offer), '30s script must preserve offer');
  }
 });
+
+test('voiceover, timeline and caption use one goal-specific CTA', () => {
+ const goals = {
+  Vendita: /acquista|ordina/i,
+  Lead: /lascia un recapito|lascia il tuo contatto/i,
+  DM: /DM/,
+  Awareness: /salva|condividi/i,
+  'Click sito': /sito/i
+ };
+ for (const [goal, pattern] of Object.entries(goals)) {
+  for (const duration of ['15 sec', '30 sec', '60 sec']) {
+   const output = generator.generateScript({ ...base, goal, duration, offer: '' });
+   assert.match(output.finalCta, pattern);
+   assert.match(output.alternateCta, pattern);
+   assert.notEqual(output.alternateCta, output.finalCta);
+   assert.ok(output.script.endsWith(output.finalCta));
+   assert.ok(output.timeline.at(-1).endsWith(output.finalCta));
+   assert.ok(output.caption.includes(output.finalCta));
+   assert.doesNotMatch(output.shots.at(-1), /offerta/i);
+  }
+ }
+});
