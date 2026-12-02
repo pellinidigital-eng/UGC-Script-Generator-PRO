@@ -52,7 +52,6 @@ export type ScriptOutput = {
   elevenLabsPrompt: string;
   storyboard: string[];
   conversionTip: string;
-  qualityScore: number;
   pattern: string;
 };
 
@@ -154,36 +153,31 @@ const transitions = [
   "Tieni d'occhio questo dettaglio."
 ];
 
-const ctas = {
-  soft: [
-    "Salva questo video e valuta la prossima mossa con calma.",
-    "Quando vuoi fare il passo giusto, parti da qui.",
-    "Guarda l'offerta e scegli solo se senti che e' il momento.",
-    "Tienilo aperto: ti servira' quando vorrai smettere di improvvisare."
+const ctas: Record<Goal, string[]> = {
+  Vendita: [
+    "Acquista se fa per te.",
+    "Scegli e ordina la tua opzione.",
+    "Ordina la soluzione più adatta."
   ],
-  aggressive: [
-    "Non aspettare un altro ciclo di tentativi. Entra ora e chiudi il problema.",
-    "Fai la scelta che ti evita altri mesi di prove a vuoto.",
-    "Se il problema e' gia' chiaro, rimandare e' solo un costo.",
-    "Passa alla versione seria della tua strategia oggi."
+  Lead: [
+    "Lascia un recapito per i dettagli.",
+    "Lascia il tuo contatto per saperne di più.",
+    "Lascia un recapito per parlarne."
   ],
-  dm: [
-    "Scrivi 'PRO' in DM e ti mando il punto di partenza piu' adatto.",
-    "Mandami 'CHECK' in DM e capiamo dove si blocca la conversione.",
-    "Scrivi 'START' e ricevi il primo step senza confusione.",
-    "DM con la parola 'FOCUS' e ti rispondo con la direzione migliore."
+  DM: [
+    "Scrivici in DM per i dettagli.",
+    "Mandaci un DM con la tua domanda.",
+    "Inviaci un DM per saperne di più."
   ],
-  curiosity: [
-    "Apri il link e guarda cosa cambia quando togli il collo di bottiglia.",
-    "Vai a vedere la pagina: la parte piu' interessante e' il confronto.",
-    "Lascia che sia la demo a chiarirti il punto.",
-    "Controlla i dettagli prima che il prossimo dubbio ti rallenti."
+  Awareness: [
+    "Salva il video per ricordarlo.",
+    "Condividilo con chi può usarlo.",
+    "Salvalo per quando ti servirà."
   ],
-  click: [
-    "Tocca il link e scegli il percorso piu' adatto.",
-    "Vai alla pagina e guarda l'opzione disponibile ora.",
-    "Apri il sito e parti dalla versione piu' semplice.",
-    "Segui il link e trasforma questa intenzione in un'azione concreta."
+  "Click sito": [
+    "Vai sul sito per i dettagli.",
+    "Visita il sito per approfondire.",
+    "Apri il sito e guarda i dettagli."
   ]
 };
 
@@ -313,14 +307,6 @@ function fill(template: string, input: ScriptInput, rng: () => number) {
     .replace("{audience}", audience.toLowerCase());
 }
 
-function ctaBucket(goal: Goal): keyof typeof ctas {
-  if (goal === "DM") return "dm";
-  if (goal === "Click sito") return "click";
-  if (goal === "Lead") return "curiosity";
-  if (goal === "Vendita") return "aggressive";
-  return "soft";
-}
-
 function durationSeconds(duration: Duration) {
   return duration === "15 sec" ? 15 : duration === "30 sec" ? 30 : 60;
 }
@@ -442,7 +428,8 @@ function signature(output: ScriptOutput) {
 function emptyMemory(): string[] {
   if (typeof window === "undefined") return [];
   try {
-    return JSON.parse(window.localStorage.getItem(memoryKey) ?? "[]") as string[];
+    const stored: unknown = JSON.parse(window.localStorage.getItem(memoryKey) ?? "[]");
+    return Array.isArray(stored) ? stored.filter((item): item is string => typeof item === "string") : [];
   } catch {
     return [];
   }
@@ -452,7 +439,11 @@ export function rememberOutput(output: ScriptOutput) {
   if (typeof window === "undefined") return;
   const recent = emptyMemory();
   const next = [signature(output), ...recent].slice(0, 12);
-  window.localStorage.setItem(memoryKey, JSON.stringify(next));
+  try {
+    window.localStorage.setItem(memoryKey, JSON.stringify(next));
+  } catch {
+    // Storage may be disabled or full; generation must remain usable.
+  }
 }
 
 function tooCloseToInput(input: ScriptInput, output: ScriptOutput) {
@@ -476,15 +467,29 @@ function generateOnce(input: ScriptInput, seed: number): ScriptOutput {
   const rng = createRng(seed);
   const pattern = pickWeighted(rng, structures);
   const angle = pick(rng, creativeAngles);
-  const hook = fill(pick(rng, hookFrames.concat(openings)), input, rng);
-  let hookAB = fill(pick(rng, hookFrames.concat(openings)), input, rng);
-  if (hookAB === hook) hookAB = fill(pick(rng, openings), input, rng);
 
-  const bucket = ctaBucket(input.goal);
-  const finalCta = pick(rng, ctas[bucket]);
-  const alternateBucket = pick(rng, Object.keys(ctas).filter((key) => key !== bucket) as Array<keyof typeof ctas>);
-  const alternateCta = pick(rng, ctas[alternateBucket]);
-  const script = cleanForbidden(scriptBody(input, rng, hook, finalCta, pattern), rng);
+  const goalCtas = ctas[input.goal];
+  const finalCta = pick(rng, goalCtas);
+  const alternateCta = pick(rng, goalCtas.filter((cta) => cta !== finalCta));
+  // Script parlato breve, centrato sul brief: niente claim inventati o frasi tagliate a metà.
+  const productLabel = sanitizeInput(input.product, "il prodotto");
+  const painLabel = sanitizeInput(input.problem, "il problema indicato").replace(/[.!?]+$/, "");
+  const desireLabel = sanitizeInput(input.desire, "il risultato desiderato").replace(/[.!?]+$/, "");
+  const benefitLabel = sanitizeInput(input.benefit, "il beneficio proposto");
+  const offerLabel = input.offer.trim();
+  const seconds = durationSeconds(input.duration);
+  const compactHook = `Hai presente questa situazione? «${painLabel}».`;
+  const hook = `${compactHook} Guarda come funziona ${productLabel}.`;
+  const hookAB = `Il tuo obiettivo? «${desireLabel}». Ecco cosa valutare in ${productLabel}.`;
+  const script = [
+    compactHook,
+    `Ti presento ${productLabel}.`,
+    `Il risultato che cerchi? «${desireLabel}».`,
+    seconds >= 30 ? `Il beneficio indicato è: ${benefitLabel.replace(/[.!?]+$/, "")}.` : "",
+    seconds >= 60 ? `Guarda da vicino il prodotto e verifica le informazioni prima di scegliere.` : "",
+    offerLabel && seconds >= 30 ? `L'offerta indicata è: ${offerLabel.replace(/[.!?]+$/, "")}.` : "",
+    finalCta
+  ].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
   const product = sanitizeInput(input.product, "Launch");
   const campaignName = `${pick(rng, campaignAdjectives)} ${hash(product + seed).toString(36).slice(0, 4).toUpperCase()}`;
   const hashtags = makeHashtags(input, rng);
@@ -503,7 +508,7 @@ function generateOnce(input: ScriptInput, seed: number): ScriptOutput {
     pick(rng, visualDirections),
     pick(rng, visualDirections),
     pick(rng, visualDirections),
-    "final frame pulito con spazio negativo per CTA e badge offerta"
+    offerLabel ? "final frame pulito con spazio per CTA e offerta dichiarata" : "final frame pulito con spazio per la CTA"
   ];
 
   const output: ScriptOutput = {
@@ -512,7 +517,7 @@ function generateOnce(input: ScriptInput, seed: number): ScriptOutput {
     hook,
     hookAB,
     script,
-    timeline: makeTimeline(input, rng, hook, finalCta),
+    timeline: makeTimeline(input, rng, compactHook, finalCta),
     scenes,
     shots,
     cameraMoves: [pick(rng, cameraMoves), pick(rng, cameraMoves), pick(rng, cameraMoves)],
@@ -525,10 +530,10 @@ function generateOnce(input: ScriptInput, seed: number): ScriptOutput {
     ],
     finalCta,
     alternateCta,
-    caption: cleanForbidden(`${pick(rng, captionOpeners)} ${script.split(".").slice(1, 4).join(".").trim()}. ${finalCta} ${hashtags.slice(0, 5).join(" ")}`, rng),
+    caption: `${productLabel}: ${painLabel}. ${desireLabel}. ${finalCta} ${hashtags.slice(0, 5).join(" ")}`,
     hashtags,
     heygenPrompt: `Avatar ${input.creator.toLowerCase()}, stile ${input.style.toLowerCase()}, energia ${input.energy.toLowerCase()}, voce in italiano ${toneLine(input.tone)}. Leggi lo script con pause naturali, sguardo in camera e micro espressioni coerenti con un video ${input.platform} da ${input.duration}.`,
-    canvaPrompt: `Crea storyboard verticale 9:16 premium dark/glass, overlay leggibili, glow elegante, scene UGC per ${input.platform}. Inserisci frame: hook, problema, prova, beneficio, CTA. Mood ${input.style}, ritmo ${energyPace(input.energy)}.`,
+    canvaPrompt: `Crea storyboard verticale 9:16 premium dark/glass, overlay leggibili, glow elegante, scene UGC per ${input.platform}. Inserisci frame: hook, problema, prova, beneficio, CTA. Mood ${input.style}, andamento ${energyPace(input.energy)}.`,
     elevenLabsPrompt: `Voce italiana ${input.creator.toLowerCase()}, timbro premium, ritmo ${energyPace(input.energy)}, tono ${input.tone.toLowerCase()}. Evita enfasi artificiale, usa pause brevi dopo hook e prima della CTA.`,
     storyboard: [
       `Frame 1: hook in primo piano, ${pick(rng, cameraMoves)}.`,
@@ -544,7 +549,6 @@ function generateOnce(input: ScriptInput, seed: number): ScriptOutput {
       "Registra due varianti cambiando solo hook e primo B-roll: e' il test piu' veloce per capire l'angolo.",
       "Mantieni l'overlay sotto otto parole per frame: se il testo richiede lettura, perdi ritmo."
     ]),
-    qualityScore: Math.round(82 + rng() * 15),
     pattern
   };
 
