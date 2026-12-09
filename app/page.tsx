@@ -1,6 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AiPolishBar, type AiSourceState } from "@/components/AiPolishBar";
+import { aiReasonMessage, fetchAiAvailable, polishWithAi } from "@/lib/ai/client";
+import { UGC_SELECTORS } from "@/lib/ai/selectors";
 import {
   defaultInput,
   examples,
@@ -265,6 +268,29 @@ function serializeOutput(output: ScriptOutput) {
 export default function Home() {
   const [input, setInput] = useState<ScriptInput>(defaultInput);
   const [output, setOutput] = useState<ScriptOutput | null>(null);
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiSource, setAiSource] = useState<AiSourceState>({ kind: "local", note: "" });
+
+  useEffect(() => {
+    let alive = true;
+    fetchAiAvailable("/api/ai/polish").then((enabled) => { if (alive) setAiAvailable(enabled); });
+    return () => { alive = false; };
+  }, []);
+
+  async function handleImprove() {
+    if (!output || aiBusy) return;
+    setAiBusy(true);
+    const brief = Object.fromEntries(Object.entries(input).filter(([, v]) => typeof v === "string")) as Record<string, string>;
+    const outcome = await polishWithAi("/api/ai/polish", brief, output, UGC_SELECTORS, 40);
+    if (outcome.source === "ai") {
+      setOutput(outcome.result);
+      setAiSource({ kind: "ai", note: "Script rielaborato con AI a partire dalla strategia del motore locale." });
+    } else {
+      setAiSource({ kind: "fallback", note: aiReasonMessage(outcome.reason) });
+    }
+    setAiBusy(false);
+  }
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState<CopyState>({});
   const [modalOpen, setModalOpen] = useState(false);
@@ -311,6 +337,7 @@ export default function Home() {
       const next = generateScript(input, nextVariant);
       rememberOutput(next);
       setOutput(next);
+      setAiSource({ kind: "local", note: "" });
       setLoading(false);
     }, 850);
   }
@@ -445,6 +472,7 @@ export default function Home() {
 
           {!loading && output ? (
             <div className="space-y-4">
+              <AiPolishBar available={aiAvailable} busy={aiBusy} dark onImprove={handleImprove} source={aiSource} />
               <section className="premium-border rounded-2xl p-5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full border border-aurora/25 bg-aurora/10 px-3 py-1 text-xs font-bold text-aurora">{output.pattern}</span>
