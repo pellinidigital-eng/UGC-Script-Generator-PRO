@@ -100,3 +100,9 @@ html, body { width: 100%; max-width: 100%; overflow-x: clip; }
 main, main > *, main section, main aside, main article { min-width: 0; }
 .premium-border, .premium-border * { overflow-wrap: anywhere; }
 input, textarea { min-width: 0; max-width: 100%; }
+
+/* Segnaposto lunghi: mai troncati a meta parola su telefono. */
+input,
+textarea {
+  text-overflow: ellipsis;
+}

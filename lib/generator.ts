@@ -1,3 +1,4 @@
+import { detectUgcPlaybook, fillUgc } from "./ugcPlaybooks";
 export type Platform = "TikTok" | "Instagram Reels" | "Meta Ads" | "YouTube Shorts";
 export type Duration = "15 sec" | "30 sec" | "60 sec";
 export type Style =
@@ -469,7 +470,9 @@ function generateOnce(input: ScriptInput, seed: number): ScriptOutput {
   const angle = pick(rng, creativeAngles);
 
   const goalCtas = ctas[input.goal];
-  const finalCta = pick(rng, goalCtas);
+  const sectorPlaybook = detectUgcPlaybook(input.niche, input.product, input.target, input.problem, input.desire, input.benefit);
+  const sectorAction = (input.goal === "Vendita" || (input.goal === "Lead" && /^(Richiedi|Prenota|Chiedi)/.test(sectorPlaybook.action ?? ""))) && sectorPlaybook.action ? `${sectorPlaybook.action}.` : "";
+  const finalCta = sectorAction || pick(rng, goalCtas);
   const alternateCta = pick(rng, goalCtas.filter((cta) => cta !== finalCta));
   // Script parlato breve, centrato sul brief: niente claim inventati o frasi tagliate a metà.
   const productLabel = sanitizeInput(input.product, "il prodotto");
@@ -478,18 +481,36 @@ function generateOnce(input: ScriptInput, seed: number): ScriptOutput {
   const benefitLabel = sanitizeInput(input.benefit, "il beneficio proposto");
   const offerLabel = input.offer.trim();
   const seconds = durationSeconds(input.duration);
-  const compactHook = `Hai presente questa situazione? «${painLabel}».`;
-  const hook = `${compactHook} Guarda come funziona ${productLabel}.`;
-  const hookAB = `Il tuo obiettivo? «${desireLabel}». Ecco cosa valutare in ${productLabel}.`;
-  const script = [
-    compactHook,
-    `Ti presento ${productLabel}.`,
-    `Il risultato che cerchi? «${desireLabel}».`,
-    seconds >= 30 ? `Il beneficio indicato è: ${benefitLabel.replace(/[.!?]+$/, "")}.` : "",
-    seconds >= 60 ? `Guarda da vicino il prodotto e verifica le informazioni prima di scegliere.` : "",
-    offerLabel && seconds >= 30 ? `L'offerta indicata è: ${offerLabel.replace(/[.!?]+$/, "")}.` : "",
+  const playbook = detectUgcPlaybook(input.niche, input.product, input.target, input.problem, input.desire, input.benefit);
+  const tokens = {
+    product: productLabel,
+    niche: sanitizeInput(input.niche, "la nostra attività").replace(/[.!?]+$/, ""),
+    target: sanitizeInput(input.target, "chi ci segue").replace(/[.!?]+$/, ""),
+    problem: painLabel,
+    desire: desireLabel,
+    benefit: benefitLabel.replace(/[.!?]+$/, "")
+  };
+  const rawHook = fillUgc(pick(rng, playbook.hooks), tokens);
+  const hook = rawHook.includes(painLabel) || rawHook.includes(productLabel) ? rawHook : `${rawHook} Oggi: ${productLabel}.`;
+  const hookAB = fillUgc(pick(rng, playbook.hooks.filter((h) => fillUgc(h, tokens) !== hook).concat(playbook.hooks[0])), tokens);
+  const proof = playbook.proof.map((p) => ({ say: fillUgc(p.say, tokens), show: fillUgc(p.show, tokens) }));
+  const compactHook = hook;
+  const rawParts = [
+    hook,
+    seconds >= 30 ? fillUgc(pick(rng, playbook.intro), tokens) : fillUgc(playbook.intro[0], tokens),
+    proof[0].say,
+    seconds >= 30 ? proof[1].say : "",
+    seconds >= 60 ? fillUgc(pick(rng, playbook.objection), tokens) : "",
+    offerLabel && seconds >= 30 ? `Al momento: ${offerLabel.replace(/[.!?]+$/, "")}.` : "",
     finalCta
-  ].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  ].filter(Boolean);
+  // Garanzia di coerenza col brief: prodotto, problema e risultato desiderato compaiono sempre nel parlato.
+  const ground: string[] = [];
+  const joined = rawParts.join(" ");
+  if (!joined.includes(productLabel)) ground.push(`Parliamo di ${productLabel}.`);
+  if (!joined.includes(painLabel)) ground.push(`Il problema: «${painLabel}».`);
+  if (!joined.includes(desireLabel)) ground.push(`Il risultato che cerchi: «${desireLabel}».`);
+  const script = [...rawParts.slice(0, -1), ...ground, rawParts[rawParts.length - 1]].join(" ").replace(/\s+/g, " ").trim();
   const product = sanitizeInput(input.product, "Launch");
   const campaignName = `${pick(rng, campaignAdjectives)} ${hash(product + seed).toString(36).slice(0, 4).toUpperCase()}`;
   const hashtags = makeHashtags(input, rng);
@@ -498,16 +519,17 @@ function generateOnce(input: ScriptInput, seed: number): ScriptOutput {
   const target = shortConcept(input.target, "pubblico qualificato");
 
   const scenes = [
-    `Apertura: ${visual}; testo grande in overlay, pausa di mezzo secondo.`,
-    `Problema: mostra una situazione riconoscibile per ${target}, senza ripetere la frase dell'input.`,
-    `Prova: usa ${pick(rng, ["screen recording", "oggetto reale", "prima/dopo", "nota su telefono", "gesto pratico"])} per rendere ${benefit.toLowerCase()} visibile.`,
-    `Chiusura: volto o dettaglio premium, CTA con overlay minimale.`
+    `Apertura (0-3 s): ${visual}; l'ambiente di ${tokens.niche} si capisce subito. Testo in overlay: ${hook.length > 60 ? "il problema in poche parole" : hook}`,
+    `Problema: mostra una situazione riconoscibile per ${tokens.target}.`,
+    `Prova: ${proof[0].show}.`,
+    `Seconda prova: ${proof[1].show}.`,
+    `Chiusura: volto del creator e CTA con overlay minimale${offerLabel ? "; offerta dichiarata a schermo" : ""}.`
   ];
 
   const shots = [
-    pick(rng, visualDirections),
-    pick(rng, visualDirections),
-    pick(rng, visualDirections),
+    playbook.b_roll[0],
+    playbook.b_roll[1],
+    playbook.b_roll[2],
     offerLabel ? "final frame pulito con spazio per CTA e offerta dichiarata" : "final frame pulito con spazio per la CTA"
   ];
 
