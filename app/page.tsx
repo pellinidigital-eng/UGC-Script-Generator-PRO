@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AiPolishBar, type AiSourceState } from "@/components/AiPolishBar";
-import { aiReasonMessage, fetchAiAvailable, polishWithAi } from "@/lib/ai/client";
+import { AiPolishBar, type AiCreditsState, type AiSourceState } from "@/components/AiPolishBar";
+import { aiReasonMessage, fetchAiStatus, polishWithAi } from "@/lib/ai/client";
 import { UGC_SELECTORS } from "@/lib/ai/selectors";
 import {
   defaultInput,
@@ -269,12 +269,13 @@ export default function Home() {
   const [input, setInput] = useState<ScriptInput>(defaultInput);
   const [output, setOutput] = useState<ScriptOutput | null>(null);
   const [aiAvailable, setAiAvailable] = useState(false);
+  const [aiCredits, setAiCredits] = useState<AiCreditsState>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiSource, setAiSource] = useState<AiSourceState>({ kind: "local", note: "" });
 
   useEffect(() => {
     let alive = true;
-    fetchAiAvailable("/api/ai/polish").then((enabled) => { if (alive) setAiAvailable(enabled); });
+    fetchAiStatus("/api/ai/polish").then((status) => { if (alive) { setAiAvailable(status.enabled); setAiCredits(status.credits); } });
     return () => { alive = false; };
   }, []);
 
@@ -289,6 +290,7 @@ export default function Home() {
     } else {
       setAiSource({ kind: "fallback", note: aiReasonMessage(outcome.reason) });
     }
+    fetchAiStatus("/api/ai/polish").then((status) => setAiCredits(status.credits));
     setAiBusy(false);
   }
   const [loading, setLoading] = useState(false);
@@ -407,12 +409,12 @@ export default function Home() {
             </div>
             <div className="space-y-4">
               <Field label="Nome prodotto/servizio" value={input.product} onChange={(value) => update("product", value)} placeholder="Es. SkinLab Serum C" />
-              <Field label="Nicchia" value={input.niche} onChange={(value) => update("niche", value)} placeholder="Es. skincare premium, fitness, SaaS..." />
+              <Field label="Nicchia" value={input.niche} onChange={(value) => update("niche", value)} placeholder="Es. skincare, fitness" />
               <Field label="Target" value={input.target} onChange={(value) => update("target", value)} placeholder="Chi deve sentirsi chiamato in causa?" area />
               <Field label="Problema pubblico" value={input.problem} onChange={(value) => update("problem", value)} placeholder="Quale attrito vive oggi?" area />
               <Field label="Desiderio pubblico" value={input.desire} onChange={(value) => update("desire", value)} placeholder="Che risultato vuole davvero?" area />
               <Field label="Beneficio principale" value={input.benefit} onChange={(value) => update("benefit", value)} placeholder="Trasformazione concreta e visibile" area />
-              <Field label="Prezzo/offerta" value={input.offer} onChange={(value) => update("offer", value)} placeholder="Es. -20%, trial, bonus, spedizione gratuita" optional />
+              <Field label="Prezzo/offerta" value={input.offer} onChange={(value) => update("offer", value)} placeholder="Es. -20%, bonus, trial" optional />
             </div>
           </section>
 
@@ -472,7 +474,7 @@ export default function Home() {
 
           {!loading && output ? (
             <div className="space-y-4">
-              <AiPolishBar available={aiAvailable} busy={aiBusy} dark onImprove={handleImprove} source={aiSource} />
+              <AiPolishBar available={aiAvailable} credits={aiCredits} busy={aiBusy} dark onImprove={handleImprove} source={aiSource} />
               <section className="premium-border rounded-2xl p-5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full border border-aurora/25 bg-aurora/10 px-3 py-1 text-xs font-bold text-aurora">{output.pattern}</span>

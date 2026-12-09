@@ -2,6 +2,7 @@ import type { PolishSpec } from "./polish.ts";
 
 export const AI_SPEC: PolishSpec = {
   tool: "ugc",
+  kind: "ugc_polish",
   system: `Sei uno sceneggiatore italiano di video UGC (user generated content) per TikTok, Reel e annunci. Ricevi il brief e uno script prodotto da un motore di strategia: la struttura e giusta ma il parlato suona scritto.
 Riscrivi come lo direbbe una persona reale al telefono, in prima persona:
 - frasi corte, contrazioni e ritmo parlato ("ho provato", "te lo dico com'e"), nessun linguaggio da brochure;
